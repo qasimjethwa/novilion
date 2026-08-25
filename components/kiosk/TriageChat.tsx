@@ -1,10 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Mic, Sparkles, SendHorizonal, Volume2 } from 'lucide-react';
 import { useVoiceInteraction } from '@/hooks/useVoiceInteraction';
 
-const messages = [
+type ChatMessage = {
+  id: number;
+  sender: 'assistant' | 'patient';
+  text: string;
+};
+
+const initialMessages: ChatMessage[] = [
   {
     id: 1,
     sender: 'assistant',
@@ -23,7 +29,9 @@ const messages = [
 ];
 
 export function TriageChat() {
+  const [messages, setMessages] = useState(initialMessages);
   const [message, setMessage] = useState('');
+  const [isSending, setIsSending] = useState(false);
   const { isListening, transcript, isSpeaking, startListening, stopListening, speak, stopSpeaking } =
     useVoiceInteraction();
 
@@ -32,6 +40,60 @@ export function TriageChat() {
       setMessage(transcript);
     }
   }, [transcript]);
+
+  const latestAssistantMessage = [...messages].reverse().find((item) => item.sender === 'assistant');
+
+  const sendMessage = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+
+    const patientMessage = message.trim();
+    if (!patientMessage || isSending) {
+      return;
+    }
+
+    const patientEntry: ChatMessage = {
+      id: Date.now(),
+      sender: 'patient',
+      text: patientMessage,
+    };
+
+    setMessages((currentMessages) => [...currentMessages, patientEntry]);
+    setMessage('');
+    setIsSending(true);
+
+    try {
+      const apiUrl =
+        process.env.NEXT_PUBLIC_TRIAGE_API_URL ||
+        `${process.env.NEXT_PUBLIC_BASE_PATH || ''}/api/triage`;
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: patientMessage }),
+      });
+      const result = (await response.json()) as { ok?: boolean; response?: string; error?: string };
+
+      if (!response.ok || !result.ok || !result.response) {
+        throw new Error(result.error || 'The triage service is unavailable.');
+      }
+
+      const assistantEntry: ChatMessage = {
+        id: Date.now() + 1,
+        sender: 'assistant',
+        text: result.response,
+      };
+      setMessages((currentMessages) => [...currentMessages, assistantEntry]);
+      speak(result.response);
+    } catch (error) {
+      const assistantEntry: ChatMessage = {
+        id: Date.now() + 1,
+        sender: 'assistant',
+        text: error instanceof Error ? error.message : 'The triage service is unavailable.',
+      };
+      setMessages((currentMessages) => [...currentMessages, assistantEntry]);
+    } finally {
+      setIsSending(false);
+    }
+  };
 
   return (
     <div className="grid h-full w-full grid-cols-1 lg:grid-cols-[1.2fr_0.8fr]">
@@ -49,26 +111,26 @@ export function TriageChat() {
 
         <div className="flex-1 overflow-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-inner">
           <div className="flex h-full flex-col gap-4 overflow-y-auto p-2">
-            {messages.map((message) => (
+            {messages.map((chatMessage) => (
               <div
-                key={message.id}
-                className={`flex ${message.sender === 'assistant' ? 'justify-start' : 'justify-end'}`}
+                key={chatMessage.id}
+                className={`flex ${chatMessage.sender === 'assistant' ? 'justify-start' : 'justify-end'}`}
               >
                 <div
                   className={`max-w-[80%] rounded-3xl px-5 py-4 text-xl leading-relaxed ${
-                    message.sender === 'assistant'
+                    chatMessage.sender === 'assistant'
                       ? 'bg-sky-50 text-slate-800 ring-1 ring-sky-100'
                       : 'bg-slate-900 text-white'
                   }`}
                 >
-                  {message.text}
+                  {chatMessage.text}
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="mt-5 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <form onSubmit={sendMessage} className="mt-5 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-4">
             <button
               type="button"
@@ -93,14 +155,15 @@ export function TriageChat() {
             />
 
             <button
-              type="button"
+              type="submit"
               aria-label="Send message"
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg transition-transform active:scale-95"
+              disabled={isSending || !message.trim()}
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <SendHorizonal className="h-7 w-7" />
+              <SendHorizonal className={isSending ? 'h-7 w-7 animate-pulse' : 'h-7 w-7'} />
             </button>
           </div>
-        </div>
+        </form>
       </section>
 
       <aside className="flex h-full flex-col bg-slate-900 p-6 text-white">
@@ -119,7 +182,7 @@ export function TriageChat() {
             <button
               type="button"
               aria-label={isSpeaking ? 'Stop speaking' : 'Read assistant question aloud'}
-              onClick={isSpeaking ? stopSpeaking : () => speak(messages[2].text)}
+              onClick={isSpeaking ? stopSpeaking : () => latestAssistantMessage && speak(latestAssistantMessage.text)}
               className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-white"
             >
               <Volume2 className="h-5 w-5" />

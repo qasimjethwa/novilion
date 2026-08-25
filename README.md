@@ -34,3 +34,5 @@
 - Pushes to `main` build and deploy the static kiosk through `.github/workflows/deploy-pages.yml`.
 - The site is published at `https://qasimjethwa.github.io/novilion/`
 - GitHub Pages hosts only the frontend. It cannot run `app/api/triage/route.ts` or safely hold `OPENAI_API_KEY`; deploy that route to a server-capable host before connecting live AI triage.
+- To connect the Pages frontend to the backend, add a repository variable named `NEXT_PUBLIC_TRIAGE_API_URL` with the Vercel endpoint, such as `https://your-project.vercel.app/api/triage`.
+- On the Vercel project, set `TRIAGE_ALLOWED_ORIGIN` to `https://qasimjethwa.github.io` to allow the Pages frontend to call the API.

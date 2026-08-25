@@ -14,44 +14,57 @@ type TriageRequest = {
   text?: unknown;
 };
 
+function corsHeaders() {
+  const headers = new Headers({
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  const allowedOrigin = process.env.TRIAGE_ALLOWED_ORIGIN;
+
+  if (allowedOrigin) {
+    headers.set('Access-Control-Allow-Origin', allowedOrigin);
+  }
+
+  return headers;
+}
+
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, { status, headers: corsHeaders() });
+}
+
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders() });
+}
+
 export async function POST(req: Request) {
   let body: unknown;
 
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ ok: false, error: 'Request body must be valid JSON.' }, { status: 400 });
+    return jsonResponse({ ok: false, error: 'Request body must be valid JSON.' }, 400);
   }
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return NextResponse.json(
-      { ok: false, error: 'Request body must be a JSON object.' },
-      { status: 400 },
-    );
+    return jsonResponse({ ok: false, error: 'Request body must be a JSON object.' }, 400);
   }
 
   const requestBody = body as TriageRequest;
   const patientText = typeof requestBody.message === 'string' ? requestBody.message : requestBody.text;
 
   if (typeof patientText !== 'string' || !patientText.trim()) {
-    return NextResponse.json(
+    return jsonResponse(
       { ok: false, error: 'Include the patient text in a non-empty "message" field.' },
-      { status: 400 },
+      400,
     );
   }
 
   if (patientText.length > 4000) {
-    return NextResponse.json(
-      { ok: false, error: 'Patient text must be 4,000 characters or fewer.' },
-      { status: 413 },
-    );
+    return jsonResponse({ ok: false, error: 'Patient text must be 4,000 characters or fewer.' }, 413);
   }
 
   if (!process.env.OPENAI_API_KEY) {
-    return NextResponse.json(
-      { ok: false, error: 'The triage service is not configured.' },
-      { status: 503 },
-    );
+    return jsonResponse({ ok: false, error: 'The triage service is not configured.' }, 503);
   }
 
   try {
@@ -69,17 +82,11 @@ export async function POST(req: Request) {
     const response = completion.choices[0]?.message?.content?.trim();
 
     if (!response) {
-      return NextResponse.json(
-        { ok: false, error: 'The triage service returned no response.' },
-        { status: 502 },
-      );
+      return jsonResponse({ ok: false, error: 'The triage service returned no response.' }, 502);
     }
 
-    return NextResponse.json({ ok: true, response });
+    return jsonResponse({ ok: true, response });
   } catch {
-    return NextResponse.json(
-      { ok: false, error: 'The triage service is temporarily unavailable.' },
-      { status: 502 },
-    );
+    return jsonResponse({ ok: false, error: 'The triage service is temporarily unavailable.' }, 502);
   }
 }
